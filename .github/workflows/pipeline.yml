@@ -92,12 +92,11 @@ jobs:
     env:
       IMAGE_TAG: ${{ needs.create-image-tag.outputs.image-tag }}
     steps:
+      # A full checkout, not a sparse one of docker-compose.yml: a self-hosted runner reuses the
+      # working directory, and a sparse checkout leaves core.sparseCheckout set in .git/config, which
+      # actions/checkout does not undo. Later jobs there (e.g. publishing a package) then find only
+      # docker-compose.yml.
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            docker-compose.yml
-          # A single file, not a directory: cone mode (the default) rejects that on newer git
-          sparse-checkout-cone-mode: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -116,8 +115,18 @@ jobs:
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ github.token }}
 
+      # `run --rm` removes only the app container; the services it started (the database) keep
+      # running with their data, and on a self-hosted runner the next run would find them. Remove
+      # them, with their anonymous volumes, before and after. Named volumes are left alone.
+      - name: Remove services left by an earlier run
+        run: docker compose rm --stop --force --volumes
+
       - name: Run tests
-        run: IMAGE=builder:${{ env.IMAGE_TAG }} docker compose run --rm app test 
+        run: IMAGE=builder:${{ env.IMAGE_TAG }} docker compose run --rm app test
+
+      - name: Remove services
+        if: always()
+        run: docker compose rm --stop --force --volumes
 
   e2e:
     name: Run e2e tests
@@ -148,8 +157,15 @@ jobs:
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ github.token }}
 
+      - name: Remove services left by an earlier run
+        run: docker compose rm --stop --force --volumes
+
       - name: Run e2e tests
         run: IMAGE="builder:${{ env.IMAGE_TAG }}" docker compose run --rm -e CI='true' app e2e
+
+      - name: Remove services
+        if: always()
+        run: docker compose rm --stop --force --volumes
 
   push-image:
     name: Push Image
