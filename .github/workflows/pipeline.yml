@@ -25,6 +25,14 @@ on:
         type: boolean
         default: true
 
+# On a self-hosted runner the build and test jobs use the Docker engine's own layer cache, which stays
+# on the machine between runs. The GitHub cache would upload and download every layer over the
+# network, and its arm64 layers from a Mac are of no use to the amd64 push job anyway. GitHub-hosted
+# runners start empty, so they keep using the GitHub cache.
+env:
+  BUILDX_DRIVER: ${{ contains(inputs.runner, 'self-hosted') && 'docker' || 'docker-container' }}
+  GHA_CACHE_FROM: ${{ !contains(inputs.runner, 'self-hosted') && 'type=gha' || '' }}
+  GHA_CACHE_TO: ${{ !contains(inputs.runner, 'self-hosted') && 'type=gha,mode=max' || '' }}
 
 jobs:
   create-image-tag:
@@ -59,6 +67,8 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ env.BUILDX_DRIVER }}
 
       # 🏗️ Build the 'builder' stage
       - name: Build builder stage
@@ -68,8 +78,8 @@ jobs:
           load: false
           target: builder
           tags: builder:${{ env.IMAGE_TAG }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ env.GHA_CACHE_FROM }}
+          cache-to: ${{ env.GHA_CACHE_TO }}
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ github.token }}
 
@@ -91,6 +101,8 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ env.BUILDX_DRIVER }}
 
       # 🏗️ Build the 'builder' stage
       - name: Build builder stage
@@ -100,7 +112,7 @@ jobs:
           load: true
           target: builder
           tags: builder:${{ env.IMAGE_TAG }}
-          cache-from: type=gha
+          cache-from: ${{ env.GHA_CACHE_FROM }}
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ github.token }}
 
@@ -121,6 +133,8 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ env.BUILDX_DRIVER }}
 
       # 🏗️ Build the 'builder' stage
       - name: Build builder stage
@@ -130,7 +144,7 @@ jobs:
           load: true
           target: builder
           tags: builder:${{ env.IMAGE_TAG }}
-          cache-from: type=gha
+          cache-from: ${{ env.GHA_CACHE_FROM }}
           secrets: |
             npmrc=//npm.pkg.github.com/:_authToken=${{ github.token }}
 
